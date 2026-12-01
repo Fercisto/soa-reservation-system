@@ -695,6 +695,8 @@ function Dashboard({ route }) {
           createReservation(input: $input) {
             id
             status
+            expires_at
+            degraded_message
             latest_payment {
               checkout_url
             }
@@ -711,6 +713,19 @@ function Dashboard({ route }) {
       )
 
       setBooking(EMPTY_BOOKING)
+
+      // Degraded mode: Stripe did not answer, the dates stay on hold to pay later.
+      if (data.createReservation.degraded_message) {
+        const until = data.createReservation.expires_at
+          ? new Date(data.createReservation.expires_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+          : null
+        setMessage(
+          `Los pagos con tarjeta no están disponibles en este momento. Tus fechas quedaron apartadas${until ? ` hasta las ${until}` : ''}: paga desde Mis reservaciones en unos minutos.`
+        )
+        await loadCustomerData()
+        setBusy(false)
+        return
+      }
 
       redirectToCheckout(data.createReservation.latest_payment?.checkout_url)
     } catch (err) {

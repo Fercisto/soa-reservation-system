@@ -49,6 +49,14 @@ class ReservationNotifier
         NotificationBus::send(self::admins($reservation)->except($cancelledBy->id), $notification);
     }
 
+    public static function invoiceFailed(Reservation $reservation, Invoice $invoice): void
+    {
+        $notification = new InvoiceFailed($reservation, $invoice);
+
+        NotificationBus::send($reservation->user, $notification);
+        NotificationBus::send(self::admins($reservation), $notification);
+    }
+
     private static function admins(Reservation $reservation)
     {
         return User::where('role', 'admin')->where('hotel_id', $reservation->hotel_id)->get();

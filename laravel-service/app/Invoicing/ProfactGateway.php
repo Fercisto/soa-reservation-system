@@ -3,6 +3,7 @@
 namespace App\Invoicing;
 
 use App\Models\Invoice;
+use App\Resilience\Resilience;
 use SoapClient;
 use SoapFault;
 
@@ -39,7 +40,9 @@ class ProfactGateway implements InvoiceGateway
 
     public function stamp(Invoice $invoice, string $xml): StampResult
     {
-        $result = $this->call('TimbraCFDI', [
+        // Not retried right away: a request that timed out may have been stamped anyway.
+        // The invoice is queued instead and stamped later (InvoiceIssuer).
+        $result = $this->call('TimbraCFDI', retries: 0, params: [
             'usuarioIntegrador' => $this->user,
             'xmlComprobanteBase64' => base64_encode($xml),
             // Must be unique per request, so a failed attempt can be retried.
@@ -59,7 +62,7 @@ class ProfactGateway implements InvoiceGateway
 
     public function cancel(Invoice $invoice, string $reason): void
     {
-        $result = $this->call('CancelaCFDI40', [
+        $result = $this->call('CancelaCFDI40', params: [
             'usuarioIntegrador' => $this->user,
             'rfcEmisor' => $this->emitterRfc,
             'folioUUID' => $invoice->uuid,
@@ -82,26 +85,37 @@ class ProfactGateway implements InvoiceGateway
      * Profact answers every operation with a positional array:
      * [type, code, description, xml, qr, original chain, internal error, internal message, detail].
      */
-    private function call(string $operation, array $params): array
+    private function call(string $operation, array $params, ?int $retries = null): array
     {
-        try {
-            $response = $this->client()->__soapCall($operation, ['parameters' => $params]);
-        } catch (SoapFault $fault) {
-            throw new InvoicingException('The invoicing service is unavailable: '.$fault->getMessage());
+        if (! extension_loaded('soap')) {
+            throw new InvoicingException('The PHP SOAP extension is required to issue invoices.');
         }
+
+        // A SOAP fault means Profact did not answer (timeout, connection, WSDL not loaded):
+        // it is transient. With the circuit open, Profact is not called at all.
+        $response = Resilience::call('profact', function () use ($operation, $params) {
+            $previous = ini_set('default_socket_timeout', (string) config('resilience.services.profact.timeout'));
+
+            try {
+                return $this->client()->__soapCall($operation, ['parameters' => $params]);
+            } finally {
+                ini_set('default_socket_timeout', (string) $previous);
+            }
+        }, fn ($exception) => $exception instanceof SoapFault, $retries);
 
         return array_values((array) ($response->{$operation.'Result'}->anyType ?? []));
     }
 
     private function client(): SoapClient
     {
-        if (! extension_loaded('soap')) {
-            throw new InvoicingException('The PHP SOAP extension is required to issue invoices.');
-        }
+        return $this->client ??= $this->buildClient();
+    }
 
-        return $this->client ??= new SoapClient($this->wsdl, [
+    private function buildClient(): SoapClient
+    {
+        return new SoapClient($this->wsdl, [
             'cache_wsdl' => WSDL_CACHE_MEMORY,
-            'connection_timeout' => 20,
+            'connection_timeout' => config('resilience.services.profact.connect_timeout'),
             'exceptions' => true,
             'stream_context' => stream_context_create([
                 'ssl' => [

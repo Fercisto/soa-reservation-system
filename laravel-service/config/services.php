@@ -47,11 +47,11 @@ return [
     'rabbitmq' => [
         'enabled' => (bool) env('RABBITMQ_ENABLED', false),
         'host' => env('RABBITMQ_HOST', '127.0.0.1'),
-        'port' => (int) env('RABBITMQ_PORT', 5672),
+        'port' => (int) env('RABBITMQ_PORT', 5673),
         'user' => env('RABBITMQ_USER', 'hospedia'),
         'password' => env('RABBITMQ_PASSWORD', 'hospedia'),
         'vhost' => env('RABBITMQ_VHOST', '/'),
-        'management_url' => env('RABBITMQ_MANAGEMENT_URL', 'http://localhost:15672'),
+        'management_url' => env('RABBITMQ_MANAGEMENT_URL', 'http://localhost:15673'),
     ],
 
     // Shared secret the NestJS gateway sends to internal routes (X-Gateway-Secret).

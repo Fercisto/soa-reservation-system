@@ -7,7 +7,9 @@ import { CurrentAuthToken } from '../auth/auth.decorator.js';
 import { LaravelClient } from '../common/laravel.client.js';
 import { JSONScalar } from '../common/json.scalar.js';
 import { MessagingService } from '../messaging/messaging.service.js';
+import { ResilienceService } from '../resilience/resilience.service.js';
 import { SuperAdminGuard } from './superadmin.guard.js';
+import { businessServices } from './business-services.js';
 import {
   PlatformStatus,
   ServiceLogPage,
@@ -15,10 +17,9 @@ import {
   ServiceStatus,
 } from './platform-admin.models.js';
 
-const startedAt = Date.now();
 
 /**
- * Platform operator (superadmin): health of every service, RabbitMQ queues,
+ * Platform operator (superadmin): status of the services of the system, RabbitMQ queues,
  * the service usage log and all the hotels.
  */
 @UseGuards(SuperAdminGuard)
@@ -28,9 +29,12 @@ export class PlatformAdminResolver {
     private readonly laravel: LaravelClient,
     private readonly messaging: MessagingService,
     private readonly http: HttpService,
+    private readonly resilience: ResilienceService,
   ) {}
 
-  @Query(() => PlatformStatus, { description: 'Checks every service now' })
+  @Query(() => PlatformStatus, {
+    description: 'Checks every service of the system now, from the pieces each one depends on',
+  })
   async serviceStatus(@CurrentAuthToken() token: string): Promise<PlatformStatus> {
     const [laravel, restaurantMenu, restaurantStaff, rabbit] = await Promise.all([
       this.laravelHealth(token),
@@ -39,20 +43,14 @@ export class PlatformAdminResolver {
       this.rabbitStatus(),
     ]);
 
-    const gateway: ServiceStatus = {
-      id: 'gateway',
-      name: 'Gateway GraphQL (NestJS)',
-      group: 'Gateway',
-      status: 'up',
-      latency_ms: 0,
-      detail: `Activo hace ${Math.round((Date.now() - startedAt) / 60000)} min · Node ${process.version}`,
-    };
+    // Laravel's own view of RabbitMQ comes last, so it is the one notifications depend on.
+    const components = this.withCircuits([rabbit.service, ...laravel, restaurantMenu, restaurantStaff]);
 
     return {
       checked_at: new Date().toISOString(),
-      services: [gateway, ...laravel, rabbit.service, restaurantMenu, restaurantStaff],
+      services: businessServices(components),
       queues: rabbit.queues,
-      management_url: process.env.RABBITMQ_MANAGEMENT_URL || 'http://localhost:15672',
+      management_url: process.env.RABBITMQ_MANAGEMENT_URL || 'http://localhost:15673',
     };
   }
 
@@ -82,13 +80,38 @@ export class PlatformAdminResolver {
   }
 
   /**
+   * A service whose circuit is open in the gateway runs in degraded mode even if it
+   * answered this check: requests are not sent to it until the wait is over.
+   */
+  private withCircuits(components: ServiceStatus[]): ServiceStatus[] {
+    const open = new Map(
+      this.resilience.circuits().filter((circuit) => circuit.status === 'open').map((circuit) => [circuit.service, circuit]),
+    );
+
+    return components.map((component) => {
+      const circuit = open.get(component.id);
+
+      return circuit && component.status === 'up'
+        ? {
+            ...component,
+            status: 'degraded',
+            detail: `Modo degradado: ${circuit.failures} fallas seguidas; se reintenta en ${circuit.retry_in} s`,
+          }
+        : component;
+    });
+  }
+
+  /**
    * Laravel itself plus what it checks: MySQL, Stripe, Profact and the queue consumer.
    */
   private async laravelHealth(token: string): Promise<ServiceStatus[]> {
     const started = Date.now();
 
     try {
-      const health = await this.laravel.request('get', '/platform/health', { token });
+      const health = await this.laravel.request('get', '/platform/health', {
+        token,
+        resilience: { fallback: false, retries: 0 },
+      });
 
       return [
         {
@@ -167,7 +190,11 @@ export class PlatformAdminResolver {
 
     try {
       const response = await firstValueFrom(
-        this.http.get(`${baseUrl}${path}`, { timeout: 4000, validateStatus: () => true }),
+        this.http.get(`${baseUrl}${path}`, {
+          timeout: 4000,
+          validateStatus: () => true,
+          resilience: { fallback: false, retries: 0 },
+        } as any),
       );
 
       return {

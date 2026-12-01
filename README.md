@@ -354,17 +354,53 @@ Messages that fail to process ──▶ hospedia.failed
 * Laravel publishes the in-app notifications through `App\Messaging\NotificationBus`. If the broker cannot be reached they are stored right away, so users never miss them.
 * `php artisan hospedia:consume` (`App\Console\Commands\ConsumeMessages`) stores the log, delivers the notifications (and logs each delivery) and writes a heartbeat the panel shows.
 * Queues are durable and messages persistent: they survive a broker restart.
+* Docker exposes RabbitMQ on host ports **5673** (AMQP) and **15673** (management UI), so it does not clash with a RabbitMQ running in WSL on the default ports.
+* Run `docker compose` from the project root: `laravel-service/compose.yaml` is Laravel Sail, not used by this project.
 
 Run it:
 
 ```bash
-docker compose up -d                          # RabbitMQ; management UI at http://localhost:15672 (hospedia / hospedia)
+docker compose up -d                          # from the project root; management UI at http://localhost:15673 (hospedia / hospedia)
 cd laravel-service && php artisan hospedia:consume   # keep it running next to php artisan serve
 ```
 
 Variables: `RABBITMQ_ENABLED`, `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_VHOST` in `laravel-service/.env`; `RABBITMQ_ENABLED`, `RABBITMQ_URL`, `RABBITMQ_MANAGEMENT_URL` in `nest-client/.env`. With `RABBITMQ_ENABLED=false` notifications are stored without a queue and the log is not recorded.
 
 `php-amqplib` declares the PHP **sockets** extension: enable it in `php.ini` (`extension=sockets`) before `composer install`, or run `composer install --ignore-platform-req=ext-sockets`.
+
+## Resilience: timeout, retry and degraded mode
+
+Every call to another service has a timeout and may be retried; when a service keeps failing, a **circuit breaker** stops calling it for 30 seconds and the system answers right away in **degraded mode** instead of freezing.
+
+```text
+call ──▶ answered before the timeout? ──no──▶ retry (reads only, with backoff) ──still failing──▶ degraded mode
+                                              3 failures in a row ──▶ circuit open 30 s: no calls, degraded answer at once
+```
+
+| Call | Timeout | Retries | Degraded mode |
+| ---- | ------- | ------- | ------------- |
+| NestJS → Laravel (reads) | 5 s | 2 | The last good answer is served (per user), marked as degraded |
+| NestJS → Laravel (writes) | 45 s | 0 | Fails fast with a clear message |
+| NestJS → restaurant menu / staff (reads) | 3 s | 2 | The last saved menu or staff list is shown; editing is not available |
+| Laravel → Stripe | 8 s | 1 | A new reservation keeps its dates on hold and is paid later from "Mis reservaciones" |
+| Laravel → Profact (stamping) | 10 s | 0 | The invoice is **queued** (`queued`) and RabbitMQ retries it every 30 s, up to 5 times; then it is `failed` and the guest is notified |
+
+* NestJS: `src/resilience` installs the policy once as interceptors of the axios instance every `HttpService` uses. GraphQL responses carry `extensions.degraded` and the frontend shows a "Modo degradado" banner.
+* Laravel: `App\Resilience\Resilience` (retries and circuit), `CircuitBreaker` (state shared in the cache), `ServiceUnavailableException` (fast 503). Queued invoices: `App\Invoicing\InvoiceIssuer`; delayed retries use the `hospedia.invoices.retry` queue, whose messages expire back into `hospedia.invoices` (no RabbitMQ plugin needed).
+* The superadmin panel shows each service as degraded with the reason while it runs in degraded mode.
+
+Settings: `config/resilience.php` (`CIRCUIT_FAILURES`, `CIRCUIT_OPEN_SECONDS`, `STRIPE_TIMEOUT`, `PROFACT_TIMEOUT`, `INVOICE_RETRY_DELAY`, `INVOICE_RETRY_ATTEMPTS`) and in NestJS `LARAVEL_READ_TIMEOUT_MS`, `LARAVEL_WRITE_TIMEOUT_MS`, `CIRCUIT_FAILURES`, `CIRCUIT_OPEN_SECONDS`.
+
+## Service versions
+
+Some services have versions. A hotel keeps the version it uses until it upgrades; a deprecated version keeps working, but the admin panel shows *"Estás usando Reportes v1, una versión anterior…"* with an **Actualizar a v2** button, and "Mi plan → Versiones de servicios" lists every version.
+
+| Service | v1 (deprecated) | v2 (current) |
+| ------- | --------------- | ------------ |
+| Resumen | KPIs of the day and the month | + last 7 days trend and alerts (pending payments, unbilled stays, low credits, plan about to end) |
+| Reportes | PDF with occupancy and income | + comparison with the previous period and the room ranking |
+
+New hotels start on the latest versions; the demo hotels start on v1. Versions live in `config/saas.php` (`service_versions`) and per hotel in `hotels.service_versions`; the hotel changes them with `PUT /api/hotel/service-versions` (GraphQL `setServiceVersion(service, version)`).
 
 ## External services consumed (restaurant system)
 

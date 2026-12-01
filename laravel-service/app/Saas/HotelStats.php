@@ -71,6 +71,35 @@ class HotelStats
     }
 
     /**
+     * Report data of a period in the given version of the Reportes service.
+     * Version 2 adds the previous period of the same length and the room ranking.
+     */
+    public function report(string $from, string $to, int $version): array
+    {
+        $data = $this->period($from, $to);
+
+        if ($version < 2) {
+            return $data;
+        }
+
+        $start = CarbonImmutable::parse($from);
+        $previousTo = $start->subDay();
+        $previous = $this->period($previousTo->subDays($data['days'] - 1)->toDateString(), $previousTo->toDateString());
+
+        $data['comparison'] = collect(['occupancy', 'room_revenue', 'adr', 'revpar', 'booked_nights'])
+            ->mapWithKeys(fn (string $key) => [$key => [
+                'current' => $data[$key],
+                'previous' => $previous[$key],
+                'change' => $previous[$key] > 0 ? round(($data[$key] - $previous[$key]) / $previous[$key] * 100, 1) : null,
+            ]])
+            ->all();
+        $data['previous_period'] = ['from' => $previous['from'], 'to' => $previous['to']];
+        $data['top_rooms'] = collect($data['by_room'])->sortByDesc('revenue')->take(5)->values()->all();
+
+        return $data;
+    }
+
+    /**
      * Trends for the analytics module: last 12 months, rooms in the last 90 days and guest behavior.
      */
     public function analytics(): array

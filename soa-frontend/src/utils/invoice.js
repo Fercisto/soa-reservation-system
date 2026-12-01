@@ -63,8 +63,20 @@ export function paymentFormLabel(code) {
   return PAYMENT_FORMS[code] ? `${code} - ${PAYMENT_FORMS[code]}` : code
 }
 
+const INVOICE_STATUS = {
+  issued: 'Facturada',
+  cancelled: 'Factura cancelada',
+  queued: 'Factura en cola para timbrar',
+  failed: 'No se pudo timbrar',
+}
+
 export function invoiceStatusLabel(invoice) {
-  return invoice?.status === 'cancelled' ? 'Factura cancelada' : 'Facturada'
+  return INVOICE_STATUS[invoice?.status] || 'Facturada'
+}
+
+// A reservation can be invoiced again when its last invoice was cancelled or failed.
+export function canInvoiceAgain(invoice) {
+  return !invoice || ['cancelled', 'failed'].includes(invoice.status)
 }
 
 export function downloadInvoiceXml(invoice) {

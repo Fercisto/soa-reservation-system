@@ -35,6 +35,8 @@ function AdminReports({ gql, account, catalog, refreshAccount, onOpenAccount }) 
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
+  const version =
+    account?.versioned_services?.find((service) => service.service === 'reports')?.version ?? 2
   const cost = catalog?.credit_features.find((feature) => feature.id === 'report')?.cost ?? 0
   const missing = Math.max(0, cost - (account?.credits || 0))
 
@@ -45,7 +47,7 @@ function AdminReports({ gql, account, catalog, refreshAccount, onOpenAccount }) 
   async function loadReports() {
     try {
       const data = await gql(`
-        query Reports { reports { id from to credits data created_at user { id name } } }
+        query Reports { reports { id from to version credits data created_at user { id name } } }
       `)
       setReports(data.reports)
     } catch (err) {
@@ -99,7 +101,9 @@ function AdminReports({ gql, account, catalog, refreshAccount, onOpenAccount }) 
     <>
       <section className="simple-heading">
         <div>
-          <h1>Reportes</h1>
+          <h1>
+            Reportes <span className="version-badge">v{version}</span>
+          </h1>
           <p>
             Reporte en PDF de ocupación e ingresos por habitación. Cuesta {cost}{' '}
             créditos y queda guardado para descargarlo otra vez sin costo.
@@ -181,7 +185,7 @@ function AdminReports({ gql, account, catalog, refreshAccount, onOpenAccount }) 
                   <td>
                     {formatDateTime(report.created_at)}
                     <span className="cell-note">
-                      {report.user?.name} · {report.credits} créditos
+                      {report.user?.name} · {report.credits} créditos · v{report.version}
                     </span>
                   </td>
                   <td>

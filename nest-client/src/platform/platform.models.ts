@@ -93,6 +93,13 @@ export class HotelAccount {
     description: '{ feature: expires_at } of the running time passes',
   })
   active_passes?: Record<string, string>;
+
+  @Field(() => JSONScalar, {
+    nullable: true,
+    description:
+      '[{ service, name, version, latest, deprecated, summary, latest_summary }] of the versioned services',
+  })
+  versioned_services?: unknown[];
 }
 
 @InputType()
@@ -198,6 +205,7 @@ export class Report {
   @Field() from: string;
   @Field() to: string;
   @Field(() => Int) credits: number;
+  @Field(() => Int, { description: 'Version of the Reportes service it was generated with' }) version: number;
   @Field(() => JSONScalar) data: Record<string, unknown>;
   @Field() created_at: string;
   @Field(() => PersonName, { nullable: true }) user?: PersonName;

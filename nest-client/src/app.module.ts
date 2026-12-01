@@ -11,6 +11,8 @@ import { InvoicesModule } from './invoices/invoices.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { MessagingModule } from './messaging/messaging.module.js';
+import { ResilienceModule } from './resilience/resilience.module.js';
+import { degradedPlugin } from './resilience/degraded.plugin.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { PlatformAdminModule } from './platform-admin/platform-admin.module.js';
 import { ReservationsModule } from './reservations/reservations.module.js';
@@ -37,6 +39,7 @@ import { RoomsModule } from './rooms/rooms.module.js';
         };
       },
       context: ({ req }: { req: any }) => ({ req }),
+      plugins: [degradedPlugin],
     }),
     AuthModule,
     RoomsModule,
@@ -49,6 +52,7 @@ import { RoomsModule } from './rooms/rooms.module.js';
     RestaurantModule,
     PlatformModule,
     MessagingModule,
+    ResilienceModule,
     PlatformAdminModule,
   ],
   controllers: [AppController],

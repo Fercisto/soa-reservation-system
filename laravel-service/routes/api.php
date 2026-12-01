@@ -81,6 +81,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('hotel')->group(function () {
         Route::get('/hotel', [HotelController::class, 'mine']);
         Route::put('/hotel', [HotelController::class, 'update']);
+        Route::put('/hotel/service-versions', [HotelController::class, 'setServiceVersion']);
         Route::get('/billing/payments', [BillingController::class, 'payments']);
         Route::post('/billing/subscription', [BillingController::class, 'subscribe']);
         Route::post('/billing/credits', [BillingController::class, 'buyCredits']);

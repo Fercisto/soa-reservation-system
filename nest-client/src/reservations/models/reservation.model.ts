@@ -46,6 +46,9 @@ export class Reservation {
   @Field(() => Payment, { nullable: true })
   latest_payment?: Payment;
 
+  @Field({ nullable: true, description: 'Set when it was saved without payment because Stripe did not answer' })
+  degraded_message?: string;
+
   @Field(() => Invoice, {
     nullable: true,
     description: 'Latest invoice of the reservation, issued or cancelled',

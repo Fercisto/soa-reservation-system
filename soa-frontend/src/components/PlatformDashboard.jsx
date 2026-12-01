@@ -3,6 +3,7 @@ import NotificationBell from './NotificationBell.jsx'
 import { PLATFORM_NAME } from '../utils/brand.js'
 import { money } from '../utils/reservation.js'
 import { formatDate, formatDateTime } from '../utils/saas.js'
+import { actionLabel } from '../utils/serviceLog.js'
 
 const TABS = [
   { id: 'services', label: 'Servicios' },
@@ -17,7 +18,14 @@ const STATUS = {
   disabled: { label: 'Desactivado', tone: 'inactive' },
 }
 
-const GROUPS = ['Gateway', 'Laravel', 'Mensajería', 'Externo']
+const ROLES = {
+  customer: 'Huésped',
+  admin: 'Administrador de hotel',
+  superadmin: 'Operador de la plataforma',
+  external: 'Sistema externo',
+}
+
+const GROUPS = ['Hotel', 'Pagos y facturación', 'Módulos del hotel', 'Sistema del restaurante']
 
 const REFRESH_MS = 10000
 
@@ -26,10 +34,12 @@ function formatTimeShort(value) {
 }
 
 /**
- * Health of every service, with RabbitMQ queues. Refreshes every 10 seconds.
+ * Status of the services people use, with their usage of the last 24 hours.
+ * Refreshes every 10 seconds.
  */
 function ServicesTab({ gql }) {
   const [status, setStatus] = useState(null)
+  const [usage, setUsage] = useState({})
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
 
@@ -47,13 +57,17 @@ function ServicesTab({ gql }) {
         query ServiceStatus {
           serviceStatus {
             checked_at
-            management_url
             services { id name group status latency_ms detail }
-            queues { name messages consumers }
           }
+          serviceLogSummary { services }
         }
       `)
       setStatus(data.serviceStatus)
+      setUsage(
+        Object.fromEntries(
+          data.serviceLogSummary.services.map((item) => [item.service, item])
+        )
+      )
       setError('')
     } catch (err) {
       setError(err.message)
@@ -69,7 +83,7 @@ function ServicesTab({ gql }) {
     <>
       <section className="simple-heading">
         <div>
-          <h1>Estado de los servicios</h1>
+          <h1>Servicios del sistema</h1>
           <p>
             {status
               ? `Revisado a las ${formatTimeShort(status.checked_at)} · se actualiza cada 10 segundos.`
@@ -115,9 +129,11 @@ function ServicesTab({ gql }) {
                       </span>
                     </div>
                     <p>{service.detail}</p>
-                    {service.latency_ms !== null && service.status !== 'disabled' && (
-                      <small>{service.latency_ms} ms</small>
-                    )}
+                    <small>
+                      {usage[service.name]
+                        ? `${usage[service.name].calls} usos en 24 h · ${usage[service.name].errors} con error`
+                        : 'Sin uso en las últimas 24 h'}
+                    </small>
                   </article>
                 )
               })}
@@ -125,172 +141,38 @@ function ServicesTab({ gql }) {
           </section>
         )
       })}
-
-      {status && (
-        <section className="service-group">
-          <div className="queue-heading">
-            <h2>Colas de RabbitMQ</h2>
-            {status.management_url && (
-              <a className="simple-link" href={status.management_url} target="_blank" rel="noreferrer">
-                Abrir panel de RabbitMQ
-              </a>
-            )}
-          </div>
-
-          <div className="simple-table-card">
-            <table>
-              <thead>
-                <tr>
-                  <th>Cola</th>
-                  <th>Para qué</th>
-                  <th className="num">Mensajes en espera</th>
-                  <th className="num">Consumidores</th>
-                </tr>
-              </thead>
-              <tbody>
-                {status.queues.length === 0 ? (
-                  <tr>
-                    <td colSpan="4" className="simple-empty">
-                      No hay conexión con RabbitMQ.
-                    </td>
-                  </tr>
-                ) : (
-                  status.queues.map((queue) => (
-                    <tr key={queue.name}>
-                      <td className="invoice-uuid">{queue.name}</td>
-                      <td>
-                        {queue.name.endsWith('service_logs')
-                          ? 'Bitácora de uso (publica NestJS)'
-                          : queue.name.endsWith('notifications')
-                            ? 'Notificaciones (publica Laravel)'
-                            : 'Mensajes que fallaron al procesarse'}
-                      </td>
-                      <td className="num">{queue.messages}</td>
-                      <td className={`num ${queue.consumers === 0 && !queue.name.endsWith('failed') ? 'credit-out' : ''}`}>
-                        {queue.consumers}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          <p className="module-note">
-            Si los consumidores están en 0, los mensajes se acumulan hasta que se ejecute{' '}
-            <code>php artisan hospedia:consume</code>; no se pierden.
-          </p>
-        </section>
-      )}
     </>
   )
 }
 
-function HourlyChart({ hours }) {
-  const [hovered, setHovered] = useState(null)
-  const width = 720
-  const height = 150
-  const pad = { top: 12, bottom: 22, left: 8, right: 8 }
-  const plot = height - pad.top - pad.bottom
-  const max = Math.max(1, ...hours.map((hour) => hour.calls))
-  const slot = (width - pad.left - pad.right) / hours.length
-  const bar = Math.min(18, slot - 4)
-
-  return (
-    <div className="chart" onMouseLeave={() => setHovered(null)}>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Llamadas por hora, últimas 24 horas">
-        <line className="chart-baseline" x1={pad.left} x2={width - pad.right} y1={pad.top + plot} y2={pad.top + plot} />
-        {hours.map((hour, index) => {
-          const h = (hour.calls / max) * plot
-          const x = pad.left + index * slot + (slot - bar) / 2
-
-          return (
-            <g key={hour.hour}>
-              {h > 0 && (
-                <rect
-                  className={`chart-bar ${hovered === index ? 'active' : ''}`}
-                  x={x}
-                  y={pad.top + plot - h}
-                  width={bar}
-                  height={h}
-                  rx="3"
-                />
-              )}
-              {index % 3 === 0 && (
-                <text className="chart-axis" x={x + bar / 2} y={height - 6} textAnchor="middle">
-                  {new Date(hour.hour).getHours()}:00
-                </text>
-              )}
-              <rect
-                className="chart-hit"
-                x={pad.left + index * slot}
-                y={pad.top}
-                width={slot}
-                height={plot}
-                onMouseEnter={() => setHovered(index)}
-              />
-            </g>
-          )
-        })}
-      </svg>
-      {hovered !== null && (
-        <div className="chart-tooltip" style={{ left: `${((pad.left + (hovered + 0.5) * slot) / width) * 100}%` }}>
-          <b>{new Date(hours[hovered].hour).getHours()}:00 h</b>
-          <span>{hours[hovered].calls} llamadas</span>
-          <span>{hours[hovered].errors} con error</span>
-        </div>
-      )}
-    </div>
-  )
-}
-
 /**
- * Usage log received through RabbitMQ, with the last 24 hours summarized.
+ * Usage log: who did what, in which service and whether it worked. Every entry
+ * arrives through RabbitMQ: NestJS publishes it and Laravel's consumer stores it.
  */
-function LogsTab({ gql, hotels }) {
-  const [summary, setSummary] = useState(null)
+function LogsTab({ gql }) {
   const [logs, setLogs] = useState(null)
-  const [filters, setFilters] = useState({ service: '', result: '', hotelId: '', search: '' })
   const [page, setPage] = useState(1)
-  const [live, setLive] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
     load()
-  }, [filters, page])
-
-  useEffect(() => {
-    if (!live) {
-      return
-    }
-
     const timer = setInterval(load, REFRESH_MS)
     return () => clearInterval(timer)
-  }, [live, filters, page])
+  }, [page])
 
   async function load() {
     try {
       const data = await gql(
         `
-        query ServiceLogs($service: String, $result: String, $hotelId: Int, $search: String, $page: Int) {
-          serviceLogSummary { calls errors average_ms services hours all_services }
-          serviceLogs(service: $service, result: $result, hotelId: $hotelId, search: $search, page: $page) {
+        query ServiceLogs($page: Int) {
+          serviceLogs(page: $page) {
             total page last_page
-            data {
-              id service operation kind source actor role success status_code error duration_ms occurred_at
-              hotel { id name slug }
-            }
+            data { id service operation source actor role success error occurred_at }
           }
         }
       `,
-        {
-          service: filters.service || null,
-          result: filters.result || null,
-          hotelId: filters.hotelId ? Number(filters.hotelId) : null,
-          search: filters.search.trim() || null,
-          page,
-        }
+        { page }
       )
-      setSummary(data.serviceLogSummary)
       setLogs(data.serviceLogs)
       setError('')
     } catch (err) {
@@ -298,186 +180,53 @@ function LogsTab({ gql, hotels }) {
     }
   }
 
-  function filter(field) {
-    return (event) => {
-      setPage(1)
-      setFilters({ ...filters, [field]: event.target.value })
-    }
-  }
-
-  const maxCalls = Math.max(1, ...(summary?.services || []).map((service) => service.calls))
-  const errorRate = summary?.calls ? Math.round((summary.errors / summary.calls) * 1000) / 10 : 0
-
   return (
     <>
       <section className="simple-heading">
         <div>
-          <h1>Bitácora de servicios</h1>
-          <p>
-            Cada uso de un servicio llega por RabbitMQ: NestJS publica el evento y el consumidor de
-            Laravel lo guarda.
-          </p>
+          <h1>Bitácora</h1>
+          <p>Cada operación realizada en el sistema, quién la hizo y si terminó con éxito.</p>
         </div>
-        <label className="checkbox-label live-toggle">
-          <input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)} />
-          Actualizar en vivo
-        </label>
       </section>
 
       {error && <div className="simple-message error">{error}</div>}
 
-      {summary && (
-        <>
-          <section className="stat-grid">
-            <article className="stat-tile">
-              <span>Llamadas (24 h)</span>
-              <strong>{summary.calls.toLocaleString('es-MX')}</strong>
-            </article>
-            <article className="stat-tile">
-              <span>Con error (24 h)</span>
-              <strong>{summary.errors.toLocaleString('es-MX')}</strong>
-              <small>{errorRate}% del total</small>
-            </article>
-            <article className="stat-tile">
-              <span>Tiempo de respuesta promedio</span>
-              <strong>{summary.average_ms} ms</strong>
-            </article>
-            <article className="stat-tile">
-              <span>Servicios usados (24 h)</span>
-              <strong>{summary.services.length}</strong>
-            </article>
-          </section>
-
-          <section className="chart-card">
-            <div className="chart-heading">
-              <div>
-                <h2>Llamadas por hora</h2>
-                <p>Últimas 24 horas.</p>
-              </div>
-            </div>
-            <HourlyChart hours={summary.hours} />
-          </section>
-
-          <section className="chart-card">
-            <div className="chart-heading">
-              <div>
-                <h2>Uso por servicio</h2>
-                <p>Últimas 24 horas. Haz clic en un servicio para filtrar la bitácora.</p>
-              </div>
-            </div>
-            <ul className="room-bars service-bars">
-              {summary.services.map((service) => (
-                <li key={service.service}>
-                  <button
-                    className="simple-link"
-                    onClick={() => {
-                      setPage(1)
-                      setFilters({ ...filters, service: service.service })
-                    }}
-                  >
-                    {service.service}
-                  </button>
-                  <div className="meter" aria-hidden="true">
-                    <div style={{ width: `${(service.calls / maxCalls) * 100}%` }} />
-                  </div>
-                  <b>{service.calls}</b>
-                  <small>
-                    {service.errors} con error · {service.average_ms} ms promedio
-                  </small>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </>
-      )}
-
       <section className="simple-table-card logs-card">
-        <div className="table-filters">
-          <label>
-            Servicio
-            <select value={filters.service} onChange={filter('service')}>
-              <option value="">Todos</option>
-              {(summary?.all_services || []).map((service) => (
-                <option key={service} value={service}>
-                  {service}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Resultado
-            <select value={filters.result} onChange={filter('result')}>
-              <option value="">Todos</option>
-              <option value="ok">Correctos</option>
-              <option value="error">Con error</option>
-            </select>
-          </label>
-          <label>
-            Hotel
-            <select value={filters.hotelId} onChange={filter('hotelId')}>
-              <option value="">Todos</option>
-              {hotels.map((hotel) => (
-                <option key={hotel.id} value={hotel.id}>
-                  {hotel.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Buscar
-            <input
-              type="search"
-              placeholder="Operación, usuario o error"
-              value={filters.search}
-              onChange={filter('search')}
-            />
-          </label>
-        </div>
-
         <table>
           <thead>
             <tr>
               <th>Fecha</th>
+              <th>Usuario</th>
               <th>Servicio</th>
-              <th>Operación</th>
-              <th>Quién</th>
-              <th>Hotel</th>
-              <th>Resultado</th>
-              <th className="num">Duración</th>
+              <th>Acción</th>
+              <th>Estado</th>
             </tr>
           </thead>
           <tbody>
             {!logs ? (
               <tr>
-                <td colSpan="7" className="simple-empty">Cargando bitácora...</td>
+                <td colSpan="5" className="simple-empty">Cargando bitácora...</td>
               </tr>
             ) : logs.data.length === 0 ? (
               <tr>
-                <td colSpan="7" className="simple-empty">No hay registros con esos filtros.</td>
+                <td colSpan="5" className="simple-empty">Todavía no hay operaciones registradas.</td>
               </tr>
             ) : (
               logs.data.map((log) => (
                 <tr key={log.id}>
                   <td>{formatDateTime(log.occurred_at)}</td>
+                  <td>
+                    {log.source === 'worker' ? 'Sistema' : log.actor || 'Visitante'}
+                    {log.role && <span className="cell-note">{ROLES[log.role] || log.role}</span>}
+                  </td>
                   <td>{log.service}</td>
-                  <td>
-                    <code>{log.operation}</code>
-                    <span className="cell-note">
-                      {log.kind} · {log.source === 'worker' ? 'consumidor Laravel' : 'gateway NestJS'}
-                    </span>
-                  </td>
-                  <td>
-                    {log.actor || 'Visitante'}
-                    {log.role && <span className="cell-note">{log.role}</span>}
-                  </td>
-                  <td>{log.hotel?.name || '—'}</td>
+                  <td>{actionLabel(log.operation)}</td>
                   <td>
                     <span className={`simple-status ${log.success ? 'available' : 'down'}`}>
-                      {log.success ? 'Correcto' : `Error ${log.status_code || ''}`}
+                      {log.success ? 'Éxito' : 'Error'}
                     </span>
                     {log.error && <span className="cell-note">{log.error}</span>}
                   </td>
-                  <td className="num">{log.duration_ms} ms</td>
                 </tr>
               ))
             )}
@@ -490,7 +239,7 @@ function LogsTab({ gql, hotels }) {
               Anterior
             </button>
             <span>
-              Página {logs.page} de {logs.last_page} · {logs.total.toLocaleString('es-MX')} registros
+              Página {logs.page} de {logs.last_page} · {logs.total.toLocaleString('es-MX')} operaciones
             </span>
             <button className="simple-link" disabled={page >= logs.last_page} onClick={() => setPage(page + 1)}>
               Siguiente
@@ -634,7 +383,7 @@ function PlatformDashboard({ gql, logout, notificationProps }) {
       </nav>
 
       {tab === 'services' && <ServicesTab gql={gql} />}
-      {tab === 'logs' && <LogsTab gql={gql} hotels={hotels} />}
+      {tab === 'logs' && <LogsTab gql={gql} />}
       {tab === 'hotels' && <HotelsTab hotels={hotels} error={hotelsError} />}
     </main>
   )

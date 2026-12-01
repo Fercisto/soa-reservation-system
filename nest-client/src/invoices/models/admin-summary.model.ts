@@ -1,8 +1,18 @@
 import { Field, Float, Int, ObjectType } from '@nestjs/graphql';
 import { Reservation } from '../../reservations/models/reservation.model.js';
+import { JSONScalar } from '../../common/json.scalar.js';
 
 @ObjectType({ description: 'Key figures for the admin dashboard' })
 export class AdminSummary {
+  @Field(() => Int, { description: 'Version of the Resumen service the hotel uses' })
+  version: number;
+
+  @Field(() => JSONScalar, { nullable: true, description: 'v2: [{ date, revenue, occupied_rooms }] of the last 7 days' })
+  trend?: unknown[];
+
+  @Field(() => JSONScalar, { nullable: true, description: 'v2: [{ level, message }] that need attention' })
+  alerts?: unknown[];
+
   @Field({ description: 'Today in the hotel time zone (YYYY-MM-DD)' })
   today: string;
 

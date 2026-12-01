@@ -8,6 +8,7 @@ use App\Models\Reservation;
 use App\Models\Room;
 use App\Notifications\ReservationNotifier;
 use App\Payments\PaymentGateway;
+use App\Resilience\ServiceUnavailableException;
 use Illuminate\Http\Request;
 use Stripe\Exception\ApiErrorException;
 
@@ -92,6 +93,15 @@ class ReservationController extends Controller
             return response()->json([
                 'message' => 'The payment could not be started: '.$exception->getMessage(),
             ], 502);
+        } catch (ServiceUnavailableException $exception) {
+            // Degraded mode: Stripe is not answering. The dates stay on hold so the guest
+            // can pay from "Mis reservaciones" when Stripe is back, instead of losing them.
+            return response()->json([
+                ...$reservation->fresh()->load(['room', 'latestPayment'])->toArray(),
+                'degraded_message' => 'Card payments are not available right now. Your dates are on hold until '
+                    .$reservation->expires_at->timezone(config('services.hotel.timezone'))->format('H:i')
+                    .'; pay from Mis reservaciones in a few minutes.',
+            ], 201);
         }
 
         return response()->json($reservation->load(['room', 'latestPayment']), 201);

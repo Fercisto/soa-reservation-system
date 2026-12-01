@@ -36,6 +36,8 @@ const INVOICE_FIELDS = `
   total
   issued_at
   cancelled_at
+  attempts
+  last_error
 `
 
 /**
@@ -194,10 +196,14 @@ function InvoiceModal({ gql, reservation, onClose, onChanged }) {
           {!invoice ? (
             !error && <p className="simple-empty">Cargando factura...</p>
           ) : (
-            <InvoiceSheet invoice={invoice} />
+            ['queued', 'failed'].includes(invoice.status) ? (
+              <PendingInvoice invoice={invoice} />
+            ) : (
+              <InvoiceSheet invoice={invoice} />
+            )
           )}
 
-          {invoice && (
+          {invoice && !['queued', 'failed'].includes(invoice.status) && (
             <div className="modal-actions no-print">
               {invoice.status === 'issued' && (
                 <button
@@ -344,6 +350,30 @@ function InvoiceModal({ gql, reservation, onClose, onChanged }) {
           </div>
         </form>
       )}
+    </div>
+  )
+}
+
+/**
+ * Invoice that could not be stamped yet: Profact did not answer (degraded mode).
+ */
+function PendingInvoice({ invoice }) {
+  const failed = invoice.status === 'failed'
+
+  return (
+    <div className={`pending-invoice ${failed ? 'failed' : ''}`}>
+      <strong>{failed ? 'No se pudo timbrar la factura' : 'Factura en cola para timbrar'}</strong>
+      <p>
+        {failed
+          ? 'El servicio de facturación no respondió después de varios intentos. Cierra esta ventana y vuelve a solicitarla desde Mis reservaciones.'
+          : 'El servicio de facturación (Profact) no está respondiendo. Tu factura está guardada y se timbrará automáticamente en cuanto el servicio vuelva; recibirás una notificación.'}
+      </p>
+      <small>
+        Factura {invoice.series}
+        {invoice.folio} · {invoice.name} ({invoice.rfc})
+        {invoice.attempts > 0 && ` · ${invoice.attempts} ${invoice.attempts === 1 ? 'intento' : 'intentos'}`}
+      </small>
+      {invoice.last_error && <small>Último error: {invoice.last_error}</small>}
     </div>
   )
 }

@@ -3,7 +3,12 @@
 namespace App\Payments;
 
 use App\Models\Payment;
+use App\Resilience\Resilience;
 use RuntimeException;
+use Stripe\Exception\ApiConnectionException;
+use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\RateLimitException;
+use Throwable;
 use Stripe\Checkout\Session;
 use Stripe\Exception\SignatureVerificationException;
 use Stripe\Exception\UnexpectedValueException;
@@ -65,14 +70,16 @@ class StripeGateway implements PaymentGateway
             $params['expires_at'] = $payment->expires_at->getTimestamp();
         }
 
-        return $this->resultFromSession($this->stripeFor($payment)->checkout->sessions->create($params));
+        return $this->resultFromSession($this->resilient(
+            fn () => $this->stripeFor($payment)->checkout->sessions->create($params)
+        ));
     }
 
     public function retrieve(Payment $payment): GatewayResult
     {
-        return $this->resultFromSession(
-            $this->stripeFor($payment)->checkout->sessions->retrieve($payment->provider_reference)
-        );
+        return $this->resultFromSession($this->resilient(
+            fn () => $this->stripeFor($payment)->checkout->sessions->retrieve($payment->provider_reference)
+        ));
     }
 
     public function refund(Payment $payment): void
@@ -80,12 +87,12 @@ class StripeGateway implements PaymentGateway
         $paymentIntent = $payment->provider_payment_intent
             ?? $this->retrieve($payment)->paymentIntent;
 
-        $this->stripeFor($payment)->refunds->create(['payment_intent' => $paymentIntent]);
+        $this->resilient(fn () => $this->stripeFor($payment)->refunds->create(['payment_intent' => $paymentIntent]));
     }
 
     public function cancelCheckout(Payment $payment): void
     {
-        $this->stripeFor($payment)->checkout->sessions->expire($payment->provider_reference);
+        $this->resilient(fn () => $this->stripeFor($payment)->checkout->sessions->expire($payment->provider_reference));
     }
 
     public function parseWebhook(string $payload, ?string $signature): ?GatewayResult
@@ -111,6 +118,17 @@ class StripeGateway implements PaymentGateway
         }
 
         return $result;
+    }
+
+    /**
+     * Stripe calls go through the circuit breaker; timeouts, network errors, rate limits
+     * and 5xx answers are retried. Stripe errors about the request itself are not.
+     */
+    private function resilient(callable $call): mixed
+    {
+        return Resilience::call('stripe', $call, fn (Throwable $exception) => $exception instanceof ApiConnectionException
+            || $exception instanceof RateLimitException
+            || ($exception instanceof ApiErrorException && ($exception->getHttpStatus() ?? 0) >= 500));
     }
 
     private function stripeFor(Payment $payment): StripeClient

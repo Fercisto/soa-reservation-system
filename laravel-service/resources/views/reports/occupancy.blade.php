@@ -54,6 +54,58 @@
         <tr><td>Reservaciones canceladas</td><td class="num">{{ $data['reservations_cancelled'] }}</td></tr>
     </table>
 
+    @if ($report->version >= 2 && isset($data['comparison']))
+        @php
+            $labels = [
+                'occupancy' => ['Ocupación', fn ($v) => $v.'%'],
+                'room_revenue' => ['Ingreso por habitaciones', $money],
+                'adr' => ['Tarifa promedio (ADR)', $money],
+                'revpar' => ['RevPAR', $money],
+                'booked_nights' => ['Noches vendidas', fn ($v) => $v],
+            ];
+        @endphp
+        <h2>Comparación con el periodo anterior ({{ $data['previous_period']['from'] }} al {{ $data['previous_period']['to'] }})</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Indicador</th>
+                    <th class="num">Este periodo</th>
+                    <th class="num">Periodo anterior</th>
+                    <th class="num">Cambio</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($labels as $key => [$label, $format])
+                    @php $row = $data['comparison'][$key]; @endphp
+                    <tr>
+                        <td>{{ $label }}</td>
+                        <td class="num">{{ $format($row['current']) }}</td>
+                        <td class="num">{{ $format($row['previous']) }}</td>
+                        <td class="num">{{ $row['change'] === null ? '—' : ($row['change'] > 0 ? '+' : '').$row['change'].'%' }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+
+        <h2>Habitaciones que más ingresaron</h2>
+        <table class="data">
+            <thead>
+                <tr><th>#</th><th>Habitación</th><th>Tipo</th><th class="num">Noches</th><th class="num">Ingreso</th></tr>
+            </thead>
+            <tbody>
+                @foreach ($data['top_rooms'] as $index => $room)
+                    <tr>
+                        <td>{{ $index + 1 }}</td>
+                        <td>{{ $room['number'] }}</td>
+                        <td>{{ $room['type'] }}</td>
+                        <td class="num">{{ $room['nights'] }}</td>
+                        <td class="num">{{ $money($room['revenue']) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
     <h2>Ocupación por habitación</h2>
     <table class="data">
         <thead>
@@ -85,7 +137,7 @@
 
     <footer>
         Generado el {{ $report->created_at->timezone(config('services.hotel.timezone'))->format('Y-m-d H:i') }}
-        por {{ $report->user?->name ?? 'el administrador' }} · {{ $report->credits }} créditos ·
+        por {{ $report->user?->name ?? 'el administrador' }} · {{ $report->credits }} créditos · Reportes v{{ $report->version }} ·
         Ingreso por habitaciones = noches vendidas × tarifa de la habitación.
     </footer>
 </body>

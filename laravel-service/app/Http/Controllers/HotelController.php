@@ -171,6 +171,30 @@ class HotelController extends Controller
     }
 
     /**
+     * Moves the hotel to another version of a versioned service (usually the latest).
+     */
+    public function setServiceVersion(Request $request)
+    {
+        $services = config('saas.service_versions');
+
+        $validated = $request->validate([
+            'service' => ['required', 'string', Rule::in(array_keys($services))],
+            'version' => 'required|integer',
+        ]);
+
+        if (! isset($services[$validated['service']]['versions'][$validated['version']])) {
+            return response()->json(['message' => 'That version of the service does not exist.'], 422);
+        }
+
+        $hotel = $request->user()->hotel;
+        $hotel->update([
+            'service_versions' => [...($hotel->service_versions ?? []), $validated['service'] => $validated['version']],
+        ]);
+
+        return response()->json($this->adminHotel($hotel->fresh()));
+    }
+
+    /**
      * The hotel's API key for the restaurant system, for the NestJS gateway only. The same key
      * opens its menu (Gold) and its staff (Silver and Gold) in the restaurant services.
      */

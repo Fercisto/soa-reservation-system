@@ -39,6 +39,9 @@ function AdminOverview({ gql, onOpenTab }) {
       const data = await gql(`
         query AdminSummary {
           adminSummary {
+            version
+            trend
+            alerts
             today
             month
             revenue_month
@@ -82,12 +85,15 @@ function AdminOverview({ gql, onOpenTab }) {
   }
 
   const occupancy = Math.min(100, summary.occupancy_rate)
+  const trendMax = Math.max(1, ...(summary.trend || []).map((day) => day.revenue))
 
   return (
     <>
       <section className="simple-heading">
         <div>
-          <h1>Resumen</h1>
+          <h1>
+            Resumen <span className="version-badge">v{summary.version}</span>
+          </h1>
           <p>
             Cifras de {monthLabel(summary.month)} y del día {summary.today}.
           </p>
@@ -163,6 +169,55 @@ function AdminOverview({ gql, onOpenTab }) {
           }`}
         />
       </section>
+
+      {summary.version >= 2 && (
+        <section className="overview-v2">
+          <div className="chart-card">
+            <div className="chart-heading">
+              <div>
+                <h2>Últimos 7 días</h2>
+                <p>Ingresos y habitaciones ocupadas por día.</p>
+              </div>
+            </div>
+            <ul className="room-bars trend-bars">
+              {summary.trend.map((day) => (
+                <li key={day.date}>
+                  <span>
+                    {new Date(`${day.date}T00:00:00`).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' })}
+                  </span>
+                  <div className="meter" aria-hidden="true">
+                    <div style={{ width: `${(day.revenue / trendMax) * 100}%` }} />
+                  </div>
+                  <b>{money(day.revenue)}</b>
+                  <small>
+                    {day.occupied_rooms} de {summary.rooms} habitaciones ocupadas
+                  </small>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="chart-card">
+            <div className="chart-heading">
+              <div>
+                <h2>Alertas</h2>
+                <p>Lo que necesita tu atención.</p>
+              </div>
+            </div>
+            {summary.alerts.length === 0 ? (
+              <p className="simple-empty">Todo en orden.</p>
+            ) : (
+              <ul className="overview-alerts">
+                {summary.alerts.map((alert) => (
+                  <li key={alert.message} className={`alert-${alert.level}`}>
+                    {alert.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="simple-table-card overview-arrivals">
         <div className="table-filters">

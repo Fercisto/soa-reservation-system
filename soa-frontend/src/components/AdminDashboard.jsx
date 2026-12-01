@@ -13,6 +13,7 @@ import AdminAnalytics from './AdminAnalytics.jsx'
 import AdminCampaigns from './AdminCampaigns.jsx'
 import LockedModule from './LockedModule.jsx'
 import PassGate from './PassGate.jsx'
+import VersionNotices from './VersionNotices.jsx'
 import { PLATFORM_NAME } from '../utils/brand.js'
 import { formatRemaining, passEndsAt, planFor } from '../utils/saas.js'
 
@@ -197,6 +198,15 @@ function AdminDashboard({
         <div className="simple-message error">
           {error}
         </div>
+      )}
+
+      {account?.plan_active && (
+        <VersionNotices
+          gql={gql}
+          account={account}
+          refreshAccount={refreshAccount}
+          onOpenTab={setTab}
+        />
       )}
 
       {account && !account.plan_active && (

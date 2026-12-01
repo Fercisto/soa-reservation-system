@@ -17,9 +17,16 @@ class RabbitMq
     public const QUEUES = [
         'service_logs' => 'hospedia.service_logs',
         'notifications' => 'hospedia.notifications',
+        'invoices' => 'hospedia.invoices',
     ];
 
     public const FAILED_QUEUE = 'hospedia.failed';
+
+    // Delayed retries without plugins: a message waits in the ".retry" queue (it has no
+    // consumers) until its expiration, then RabbitMQ dead-letters it back to the main queue.
+    public const RETRY_QUEUES = [
+        'invoices' => 'hospedia.invoices.retry',
+    ];
 
     private ?AMQPStreamConnection $connection = null;
 
@@ -55,14 +62,24 @@ class RabbitMq
         return $this->channel;
     }
 
-    public function publish(string $queue, array $payload): void
+    /**
+     * With a delay, the message goes through the queue's retry queue and reaches it later.
+     */
+    public function publish(string $queue, array $payload, ?int $delaySeconds = null): void
     {
-        $message = new AMQPMessage(json_encode($payload, JSON_UNESCAPED_UNICODE), [
+        $properties = [
             'content_type' => 'application/json',
             'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
-        ]);
+        ];
 
-        $this->channel()->basic_publish($message, '', self::QUEUES[$queue]);
+        if ($delaySeconds && isset(self::RETRY_QUEUES[$queue])) {
+            $properties['expiration'] = (string) ($delaySeconds * 1000);
+        }
+
+        $message = new AMQPMessage(json_encode($payload, JSON_UNESCAPED_UNICODE), $properties);
+        $target = isset($properties['expiration']) ? self::RETRY_QUEUES[$queue] : self::QUEUES[$queue];
+
+        $this->channel()->basic_publish($message, '', $target);
     }
 
     /**
@@ -74,7 +91,7 @@ class RabbitMq
     {
         $channel = $this->channel();
 
-        return collect([...array_values(self::QUEUES), self::FAILED_QUEUE])
+        return collect([...array_values(self::QUEUES), ...array_values(self::RETRY_QUEUES), self::FAILED_QUEUE])
             ->map(function (string $name) use ($channel) {
                 [, $messages, $consumers] = $channel->queue_declare($name, true);
 
@@ -102,6 +119,13 @@ class RabbitMq
 
         foreach (self::QUEUES as $queue) {
             $channel->queue_declare($queue, false, true, false, false, false, $arguments);
+        }
+
+        foreach (self::RETRY_QUEUES as $key => $retryQueue) {
+            $channel->queue_declare($retryQueue, false, true, false, false, false, new AMQPTable([
+                'x-dead-letter-exchange' => '',
+                'x-dead-letter-routing-key' => self::QUEUES[$key],
+            ]));
         }
     }
 }

@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react'
 import InvoiceModal from './InvoiceModal.jsx'
 import { money } from '../utils/reservation.js'
 
+const STATUS = {
+  issued: { label: 'Vigente', tone: 'available' },
+  cancelled: { label: 'Cancelada', tone: 'inactive' },
+  queued: { label: 'En cola', tone: 'occupied' },
+  failed: { label: 'No timbrada', tone: 'down' },
+}
+
 /**
  * CFDIs stamped through Profact: every invoice for admins, own invoices for customers.
  */
@@ -124,6 +131,8 @@ function InvoiceList({ gql, isAdmin = false, onChanged }) {
             >
               <option value="">Todas</option>
               <option value="issued">Vigentes</option>
+              <option value="queued">En cola para timbrar</option>
+              <option value="failed">No timbradas</option>
               <option value="cancelled">Canceladas</option>
             </select>
           </label>
@@ -189,10 +198,10 @@ function InvoiceList({ gql, isAdmin = false, onChanged }) {
                   <td>
                     <span
                       className={`simple-status ${
-                        invoice.status === 'issued' ? 'available' : 'inactive'
+                        STATUS[invoice.status]?.tone || 'inactive'
                       }`}
                     >
-                      {invoice.status === 'issued' ? 'Vigente' : 'Cancelada'}
+                      {STATUS[invoice.status]?.label || invoice.status}
                     </span>
                   </td>
                   <td className="invoice-uuid">{invoice.uuid}</td>

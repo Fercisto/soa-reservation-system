@@ -134,4 +134,5 @@ export const HOTEL_ACCOUNT_FIELDS = `
   features
   room_limit
   active_passes
+  versioned_services
 `

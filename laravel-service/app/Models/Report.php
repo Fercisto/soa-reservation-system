@@ -11,6 +11,7 @@ class Report extends Model
         'user_id',
         'from',
         'to',
+        'version',
         'data',
         'credits',
     ];
@@ -21,6 +22,7 @@ class Report extends Model
             'from' => 'date:Y-m-d',
             'to' => 'date:Y-m-d',
             'data' => 'array',
+            'version' => 'integer',
         ];
     }
 

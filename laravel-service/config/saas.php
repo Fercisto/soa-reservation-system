@@ -64,6 +64,27 @@ return [
         ],
     ],
 
+    // Services with more than one version. A hotel stays on the version it uses until it
+    // upgrades; deprecated versions keep working but the panel asks to move to the latest.
+    'service_versions' => [
+        'overview' => [
+            'name' => 'Resumen',
+            'latest' => 2,
+            'versions' => [
+                1 => ['status' => 'deprecated', 'summary' => 'KPIs del día y del mes.'],
+                2 => ['status' => 'current', 'summary' => 'Agrega la tendencia de los últimos 7 días y alertas de pagos pendientes, estancias sin facturar, créditos bajos y plan por vencer.'],
+            ],
+        ],
+        'reports' => [
+            'name' => 'Reportes',
+            'latest' => 2,
+            'versions' => [
+                1 => ['status' => 'deprecated', 'summary' => 'PDF con la ocupación y los ingresos del periodo.'],
+                2 => ['status' => 'current', 'summary' => 'Agrega la comparación con el periodo anterior y el ranking de habitaciones por ingreso.'],
+            ],
+        ],
+    ],
+
     'minutes_block' => 15,
 
     // Quantity allowed per unit when buying a pass.

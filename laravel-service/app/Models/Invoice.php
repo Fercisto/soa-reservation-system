@@ -9,8 +9,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Invoice extends Model
 {
-    // "pending" only lasts while the PAC stamps the CFDI.
-    public const STATUSES = ['pending', 'issued', 'cancelled'];
+    // pending: being stamped right now · queued: waiting for Profact to answer (degraded mode)
+    // issued · cancelled · failed: could not be stamped after retrying.
+    public const STATUSES = ['pending', 'queued', 'issued', 'cancelled', 'failed'];
 
     /**
      * SAT cancellation reason "02": receipt issued with errors, without a replacement.
@@ -23,6 +24,8 @@ class Invoice extends Model
         'payment_id',
         'user_id',
         'status',
+        'attempts',
+        'last_error',
         'provider',
         'uuid',
         'series',

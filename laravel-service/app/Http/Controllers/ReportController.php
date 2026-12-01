@@ -41,11 +41,14 @@ class ReportController extends Controller
 
         try {
             $report = DB::transaction(function () use ($hotel, $request, $validated, $cost) {
+                $version = $hotel->serviceVersion('reports');
+
                 $report = $hotel->hasMany(Report::class)->create([
                     'user_id' => $request->user()->id,
                     'from' => $validated['from'],
                     'to' => $validated['to'],
-                    'data' => (new HotelStats($hotel))->period($validated['from'], $validated['to']),
+                    'version' => $version,
+                    'data' => (new HotelStats($hotel))->report($validated['from'], $validated['to'], $version),
                     'credits' => $cost,
                 ]);
 

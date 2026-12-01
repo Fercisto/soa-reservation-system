@@ -23,6 +23,7 @@ class Hotel extends Model
         'plan_expires_at',
         'credits',
         'restaurant_api_key',
+        'service_versions',
     ];
 
     protected $hidden = [
@@ -34,6 +35,7 @@ class Hotel extends Model
         'plan_active',
         'features',
         'room_limit',
+        'versioned_services',
     ];
 
     protected function casts(): array
@@ -42,6 +44,7 @@ class Hotel extends Model
             'plan_expires_at' => 'datetime',
             'credits' => 'integer',
             'restaurant_api_key' => 'encrypted',
+            'service_versions' => 'array',
         ];
     }
 
@@ -108,6 +111,38 @@ class Hotel extends Model
     public function getRoomLimitAttribute(): ?int
     {
         return $this->plan ? config("saas.plans.{$this->plan}.room_limit") : null;
+    }
+
+    /**
+     * Version of a versioned service the hotel uses; a new hotel uses the latest one.
+     */
+    public function serviceVersion(string $service): int
+    {
+        return (int) ($this->service_versions[$service] ?? config("saas.service_versions.{$service}.latest", 1));
+    }
+
+    /**
+     * Every versioned service with the version in use, the latest one and whether the one
+     * in use is deprecated, so the panel can ask to upgrade.
+     */
+    public function getVersionedServicesAttribute(): array
+    {
+        return collect(config('saas.service_versions'))
+            ->map(function (array $service, string $id) {
+                $version = $this->serviceVersion($id);
+
+                return [
+                    'service' => $id,
+                    'name' => $service['name'],
+                    'version' => $version,
+                    'latest' => $service['latest'],
+                    'deprecated' => ($service['versions'][$version]['status'] ?? 'current') === 'deprecated',
+                    'summary' => $service['versions'][$version]['summary'] ?? null,
+                    'latest_summary' => $service['versions'][$service['latest']]['summary'] ?? null,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     public function hasFeature(string $feature): bool

@@ -402,6 +402,9 @@ class DemoDataSeeder extends Seeder
             'plan_expires_at' => $definition['expires_in'] === null
                 ? null
                 : now()->addDays($definition['expires_in'])->setTime(23, 0),
+            // Demo hotels start on the old versions so the panel offers the upgrade;
+            // a version the hotel already chose is kept.
+            'service_versions' => $hotel->service_versions ?? ['overview' => 1, 'reports' => 1],
         ])->save();
 
         foreach ($definition['rooms'] as [$number, $type, $price, $capacity, $features]) {

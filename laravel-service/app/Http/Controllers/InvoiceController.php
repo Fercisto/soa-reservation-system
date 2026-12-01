@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Invoicing\CfdiBuilder;
 use App\Invoicing\InvoiceGateway;
+use App\Invoicing\InvoiceIssuer;
+use App\Messaging\RabbitMq;
+use App\Resilience\ServiceUnavailableException;
 use App\Invoicing\InvoicingException;
 use App\Invoicing\TaxCatalog;
 use App\Models\Invoice;
 use App\Models\Reservation;
 use App\Notifications\ReservationNotifier;
-use App\Saas\InsufficientCreditsException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -18,7 +20,7 @@ class InvoiceController extends Controller
 {
     public function __construct(
         private readonly InvoiceGateway $gateway,
-        private readonly CfdiBuilder $builder,
+        private readonly InvoiceIssuer $issuer,
     ) {
     }
 
@@ -141,7 +143,7 @@ class InvoiceController extends Controller
             ], 422);
         }
 
-        if ($reservation->invoices()->whereIn('status', ['pending', 'issued'])->exists()) {
+        if ($reservation->invoices()->whereIn('status', ['pending', 'queued', 'issued'])->exists()) {
             return response()->json([
                 'message' => 'Reservation is already invoiced.',
             ], 422);
@@ -165,16 +167,8 @@ class InvoiceController extends Controller
         ]);
         $invoice->update(['folio' => (string) $invoice->id]);
 
-        $description = "Hospedaje habitación {$reservation->room->number} ({$reservation->room->type}), "
-            ."{$reservation->nights()} noches del {$reservation->check_in->toDateString()} "
-            ."al {$reservation->check_out->toDateString()}";
-
         try {
-            $issuedAt = now(config('services.hotel.timezone'))->subMinute();
-            $result = $this->gateway->stamp(
-                $invoice,
-                $this->builder->build($invoice, $description, $issuedAt->format('Y-m-d\TH:i:s'))
-            );
+            $this->issuer->stamp($invoice, $request->user());
         } catch (InvoicingException $exception) {
             $invoice->delete();
             report($exception);
@@ -182,31 +176,21 @@ class InvoiceController extends Controller
             return response()->json([
                 'message' => 'The invoice could not be issued: '.$exception->getMessage(),
             ], 502);
+        } catch (ServiceUnavailableException $exception) {
+            if (! RabbitMq::enabled()) {
+                $invoice->delete();
+
+                throw $exception;
+            }
+
+            // Degraded mode: the invoice waits in RabbitMQ until Profact answers again.
+            $this->issuer->queue($invoice, $exception->reason);
+
+            return response()->json([
+                ...$invoice->fresh()->load('reservation.room')->toArray(),
+                'degraded_message' => 'Profact is not responding. The invoice is queued and will be stamped automatically; you will get a notification.',
+            ], 202);
         }
-
-        $invoice->update([
-            'status' => 'issued',
-            'uuid' => $result->uuid,
-            'xml' => $result->xml,
-            'qr_code' => $result->qrCode,
-            'issued_at' => now(),
-        ]);
-
-        // Each stamped CFDI costs the hotel credits, like the stamps a PAC sells.
-        try {
-            $hotel->spendCredits(
-                $cost,
-                'invoice',
-                "Factura {$invoice->series}{$invoice->folio} a {$invoice->name} ({$invoice->rfc})",
-                $request->user(),
-                "invoice:{$invoice->id}"
-            );
-        } catch (InsufficientCreditsException $exception) {
-            // Another request spent the last credits meanwhile; the CFDI is already stamped.
-            report($exception);
-        }
-
-        ReservationNotifier::invoiced($reservation, $invoice, $request->user());
 
         return response()->json($invoice->fresh()->load('reservation.room'), 201);
     }

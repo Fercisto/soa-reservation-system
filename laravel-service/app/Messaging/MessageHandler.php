@@ -2,6 +2,7 @@
 
 namespace App\Messaging;
 
+use App\Invoicing\InvoiceIssuer;
 use App\Models\ServiceLog;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -18,6 +19,7 @@ class MessageHandler
         match ($queue) {
             'service_logs' => $this->storeServiceLog($payload),
             'notifications' => $this->deliverNotification($payload),
+            'invoices' => app(InvoiceIssuer::class)->retry((int) ($payload['invoice_id'] ?? 0)),
             default => throw new InvalidArgumentException("Unknown queue {$queue}."),
         };
     }

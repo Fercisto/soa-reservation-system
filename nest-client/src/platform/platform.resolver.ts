@@ -1,4 +1,4 @@
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 
 import { AuthGuard } from '../auth/auth.guard.js';
@@ -70,6 +70,18 @@ export class PlatformResolver {
     @CurrentAuthToken() token: string,
   ): Promise<HotelAccount> {
     return this.laravel.request('put', '/hotel', { token, body: input });
+  }
+
+  @UseGuards(AuthGuard)
+  @Mutation(() => HotelAccount, {
+    description: 'Moves the hotel to another version of a versioned service (overview, reports)',
+  })
+  setServiceVersion(
+    @Args('service') service: string,
+    @Args('version', { type: () => Int }) version: number,
+    @CurrentAuthToken() token: string,
+  ): Promise<HotelAccount> {
+    return this.laravel.request('put', '/hotel/service-versions', { token, body: { service, version } });
   }
 
   @UseGuards(AuthGuard)

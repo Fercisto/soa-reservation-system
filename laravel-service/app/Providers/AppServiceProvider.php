@@ -10,6 +10,8 @@ use App\Payments\FakeGateway;
 use App\Payments\PaymentGateway;
 use App\Payments\StripeGateway;
 use Illuminate\Support\ServiceProvider;
+use Stripe\ApiRequestor;
+use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
 
 class AppServiceProvider extends ServiceProvider
@@ -20,6 +22,14 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(PaymentGateway::class, function () {
+            // Calls to Stripe give up after the configured timeout instead of hanging;
+            // retries and the circuit breaker are handled by App\Resilience\Resilience.
+            ApiRequestor::setHttpClient(
+                CurlClient::instance()
+                    ->setTimeout(config('resilience.services.stripe.timeout'))
+                    ->setConnectTimeout(config('resilience.services.stripe.connect_timeout'))
+            );
+
             return match (config('services.payments.driver')) {
                 'fake' => new FakeGateway(),
                 default => new StripeGateway(

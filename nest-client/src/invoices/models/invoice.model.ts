@@ -17,8 +17,17 @@ export class Invoice {
   @Field(() => Int)
   user_id: number;
 
-  @Field({ description: 'issued | cancelled' })
+  @Field({ description: 'queued (waiting for Profact) | issued | cancelled | failed' })
   status: string;
+
+  @Field(() => Int, { nullable: true, description: 'Stamping attempts while queued' })
+  attempts?: number;
+
+  @Field({ nullable: true, description: 'Why it is queued or failed' })
+  last_error?: string;
+
+  @Field({ nullable: true, description: 'Set when it was queued because Profact did not answer' })
+  degraded_message?: string;
 
   @Field({ description: 'profact | fake' })
   provider: string;

@@ -6,6 +6,8 @@ use App\Console\Commands\ConsumeMessages;
 use App\Messaging\RabbitMq;
 use App\Models\Hotel;
 use App\Models\ServiceLog;
+use App\Resilience\CircuitBreaker;
+use App\Resilience\Resilience;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -26,6 +28,7 @@ class PlatformController extends Controller
     {
         return response()->json([
             'checked_at' => now()->toISOString(),
+            'circuits' => Resilience::circuits(),
             'services' => [
                 $this->check('database', 'Base de datos (MySQL)', function () {
                     DB::select('select 1');
@@ -33,6 +36,10 @@ class PlatformController extends Controller
                     return 'Conexión '.DB::connection()->getDriverName();
                 }),
                 $this->check('stripe', 'Stripe (pagos)', function () {
+                    if ($open = $this->openCircuit('stripe')) {
+                        return ['degraded', $open];
+                    }
+
                     $secret = config('services.stripe.secret');
 
                     if (! $secret || config('services.payments.driver') === 'fake') {
@@ -44,6 +51,10 @@ class PlatformController extends Controller
                     return str_starts_with($secret, 'sk_test_') ? 'Modo de prueba' : 'Modo productivo';
                 }),
                 $this->check('profact', 'Profact (facturación CFDI)', function () {
+                    if ($open = $this->openCircuit('profact')) {
+                        return ['degraded', $open];
+                    }
+
                     if (config('services.invoicing.driver') === 'fake') {
                         return ['disabled', 'Driver de pruebas'];
                     }
@@ -166,6 +177,21 @@ class PlatformController extends Controller
                     'last_activity_at' => ServiceLog::where('hotel_id', $hotel->id)->max('occurred_at'),
                 ])
         );
+    }
+
+    /**
+     * While a circuit is open the service runs in degraded mode; the health check does
+     * not call it either, so the panel does not wait for its timeout.
+     */
+    private function openCircuit(string $service): ?string
+    {
+        $state = (new CircuitBreaker($service))->state();
+
+        if ($state['status'] !== 'open') {
+            return null;
+        }
+
+        return "Modo degradado: {$state['failures']} fallas seguidas ({$state['last_error']}); se reintenta en {$state['retry_in']} s";
     }
 
     /**

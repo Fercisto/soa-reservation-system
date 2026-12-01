@@ -33,7 +33,7 @@ export interface QueueStats {
 export class MessagingService implements OnModuleDestroy {
   private readonly logger = new Logger(MessagingService.name);
   private readonly url =
-    process.env.RABBITMQ_URL || 'amqp://hospedia:hospedia@127.0.0.1:5672';
+    process.env.RABBITMQ_URL || 'amqp://hospedia:hospedia@127.0.0.1:5673';
   private readonly enabled = process.env.RABBITMQ_ENABLED !== 'false';
 
   private connection: amqp.Connection | null = null;

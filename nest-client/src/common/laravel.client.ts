@@ -11,6 +11,8 @@ export interface LaravelRequest {
   headers?: Record<string, string>;
   // Return the raw bytes (e.g. a PDF) instead of JSON.
   binary?: boolean;
+  // e.g. { fallback: false } for health checks, which must never get a saved answer.
+  resilience?: { fallback?: boolean; retries?: number };
 }
 
 /**
@@ -27,7 +29,7 @@ export class LaravelClient {
   async request<T = any>(
     method: Method,
     path: string,
-    { token, body, params, headers, binary }: LaravelRequest = {},
+    { token, body, params, headers, binary, resilience }: LaravelRequest = {},
   ): Promise<T> {
     try {
       const response = await firstValueFrom(
@@ -38,6 +40,7 @@ export class LaravelClient {
           params,
           timeout: 60000,
           responseType: binary ? 'arraybuffer' : 'json',
+          ...(resilience ? { resilience } : {}),
           headers: {
             Accept: binary ? 'application/pdf' : 'application/json',
             ...(token ? { Authorization: token } : {}),

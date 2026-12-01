@@ -11,7 +11,7 @@ import {
   isPaymentWindowOpen,
   formatTime,
 } from '../utils/reservation.js'
-import { invoiceStatusLabel } from '../utils/invoice.js'
+import { canInvoiceAgain, invoiceStatusLabel } from '../utils/invoice.js'
 import { PLATFORM_NAME } from '../utils/brand.js'
 import { linkProps } from '../utils/router.js'
 
@@ -381,7 +381,7 @@ function CustomerDashboard({
               const canInvoice =
                 item.status === 'confirmed' &&
                 item.latest_payment?.status === 'paid' &&
-                (!item.invoice || item.invoice.status === 'cancelled')
+                canInvoiceAgain(item.invoice)
 
               return (
                 <article key={item.id}>

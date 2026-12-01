@@ -13,6 +13,13 @@ export async function graphqlRequest(query, variables = {}, token = null) {
 
   const result = await response.json().catch(() => null)
 
+  // A service answered in degraded mode (saved data or not available): tell the page.
+  const degraded = result?.extensions?.degraded
+
+  if (degraded?.length) {
+    window.dispatchEvent(new CustomEvent('hospedia:degraded', { detail: degraded }))
+  }
+
   if (!response.ok || (result && result.errors && result.errors.length > 0)) {
     const errorMsg =
       result?.errors?.[0]?.message ||

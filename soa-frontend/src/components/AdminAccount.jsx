@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PassPurchase } from './PassGate.jsx'
+import { setServiceVersion } from './VersionNotices.jsx'
 import { money } from '../utils/reservation.js'
 import {
   PLAN_FEATURES,
@@ -78,6 +79,22 @@ function AdminAccount({ gql, account, catalog, refreshAccount }) {
       window.location.assign(url)
     } catch (err) {
       setError(err.message)
+      setBusy('')
+    }
+  }
+
+  async function changeVersion(service, version) {
+    setBusy(`version:${service.service}`)
+    setError('')
+    setMessage('')
+
+    try {
+      await setServiceVersion(gql, service.service, version)
+      await refreshAccount()
+      setMessage(`${service.name} ahora usa la versión ${version}.`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
       setBusy('')
     }
   }
@@ -319,6 +336,53 @@ function AdminAccount({ gql, account, catalog, refreshAccount }) {
               </article>
             )
           })}
+        </div>
+      </section>
+
+      <section className="account-section">
+        <h2>Versiones de servicios</h2>
+        <p className="account-note">
+          Cuando un servicio tiene una versión nueva, la anterior sigue funcionando un tiempo
+          como obsoleta. Puedes actualizar cuando quieras.
+        </p>
+
+        <div className="pass-list">
+          {(account.versioned_services || []).map((service) => (
+            <article key={service.service}>
+              <div>
+                <strong>
+                  {service.name} v{service.version}{' '}
+                  <span className={`simple-status ${service.deprecated ? 'occupied' : 'available'}`}>
+                    {service.deprecated ? 'Obsoleta' : 'Actual'}
+                  </span>
+                </strong>
+                <span className="pass-off">{service.summary}</span>
+                {service.deprecated && (
+                  <span className="pass-off">
+                    v{service.latest}: {service.latest_summary}
+                  </span>
+                )}
+              </div>
+
+              {service.version !== service.latest ? (
+                <button
+                  className="simple-button"
+                  disabled={busy !== ''}
+                  onClick={() => changeVersion(service, service.latest)}
+                >
+                  {busy === `version:${service.service}` ? 'Actualizando...' : `Actualizar a v${service.latest}`}
+                </button>
+              ) : (
+                <button
+                  className="simple-link"
+                  disabled={busy !== ''}
+                  onClick={() => changeVersion(service, service.latest - 1)}
+                >
+                  Volver a v{service.latest - 1}
+                </button>
+              )}
+            </article>
+          ))}
         </div>
       </section>
 
